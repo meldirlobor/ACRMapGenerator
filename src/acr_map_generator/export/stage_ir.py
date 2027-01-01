@@ -589,7 +589,7 @@ def _objects(
         say_part("scenery")
         from .mesh_ground import MeshGround
         from .scenery import build_objects as scenery_objects
-        from .scenery import merge
+        from .scenery import merge, write_plan
 
         paved = np.array([SURFACES[v].category == "Tarmac" for v in stage.surface_at(road.s, cl[:, :2], road.s)])
         codes = {**DEFAULT_SURFACES, **stage.config.export.stage_ir.surfaces}
@@ -599,6 +599,7 @@ def _objects(
             lambda m: ~paved[np.clip(np.searchsorted(road.s, m, side="right") - 1, 0, len(paved) - 1)],
             MeshGround(mesh[0], {k: v for k, v in mesh[1].items() if k in codes}, origin),
         )  # fmt: skip
+        write_plan(stage, sc_placed, out.name)
         if sc_placed is None or (stage.config.scenery.enabled and not sc_placed["found"]):
             print(
                 "  WARNING: [scenery] is on but nothing was found (build the scenery step: it needs a LiDAR point cloud)"

@@ -1703,7 +1703,8 @@ class Session:
 
     def scenery_view(self, key: str) -> dict:
         """The trees and buildings the stage's last build placed (process.scenery.scenery_view): {trees: [[lon, lat,
-        height_m, kind, left_out], ...], buildings: [[[lon, lat], ...], ...], stats}; none without a stage file or a build."""
+        height_m, kind, left_out], ...], buildings: [[[lon, lat], ...], ...], stats}; none without a stage file or a build.
+        Objects removed by hand (Terrain draft included) are left out."""
         none = {"trees": [], "buildings": [], "stats": None}
         st = self.stage(key)
         try:
@@ -1713,15 +1714,41 @@ class Session:
         if not stage_exists(st.stage_id):
             return none
         from .builds.scenery_shown import left_out
-        from .export.scenery import load
+        from .export.scenery import kept_mask, load, removed_points
 
-        stage = stage_mod.load_stage(st.stage_id)
+        stage = stage_mod.load_stage_terrain(st.stage_id)  # with the Terrain edits not saved yet (removals)
         view = scenery_view(stage)
         trees, buildings = load(stage)
+        dropped = removed_points(stage)
+        kt, kb = kept_mask(trees, dropped.get("tree")), kept_mask(buildings, dropped.get("building"))
+        view["trees"] = [v for v, k in zip(view["trees"], kt) if k]
+        view["buildings"] = [v for v, k in zip(view["buildings"], kb) if k]
+        trees = [t for t, k in zip(trees, kt) if k]
+        buildings = [b for b, k in zip(buildings, kb) if k]
         # the kinds the stage is built with (low_as_forest, as_mapped), and why a tree is not in the game ("": it is)
         for shown, t, why in zip(view["trees"], trees, left_out(stage, trees, buildings)):
             shown[3:] = [t["kind"], why]
         return view
+
+    def remove_scenery(self, key: str, kind: str, lon: float, lat: float) -> dict:
+        """Remove one auto-placed scenery object by hand (Terrain's Remove objects): its kind and position into the
+        stage's [scenery] removed list (Terrain draft; Save keeps it, Build leaves it out of the Stage IR)."""
+        from .core.stage import SceneryRemoval
+
+        if kind not in ("tree", "building", "grass", "shrub", "stone"):
+            raise TraceError(f"not a scenery kind to remove: {kind!r}")
+        item = SceneryRemoval(kind=kind, lon=lon, lat=lat).model_dump()
+        removed = list(self.scenery(key)["config"].get("removed") or [])
+        if not any(
+            r["kind"] == kind and abs(r["lon"] - item["lon"]) < 1e-5 and abs(r["lat"] - item["lat"]) < 1e-5
+            for r in removed
+        ):
+            removed.append(item)
+        return self.set_scenery(key, {"removed": removed})
+
+    def restore_scenery(self, key: str) -> dict:
+        """Put back every scenery object removed by hand (clear [scenery] removed); the scenery() row after."""
+        return self.set_scenery(key, {"removed": []})
 
     def write(self, key: str, *, dry_run: bool = False, log=_quiet, **opts) -> ImportResult:
         """Write the stage file, <location>/<stage>/<stage>.toml, from the analysis (and the check views)."""

@@ -565,6 +565,20 @@ SCENERY_COVER_BANDS: tuple[int, ...] = (6, 12, 25, 50)
 SCENERY_GRASS_DENSITIES: tuple[str, ...] = ("sparse", "normal", "dense")
 
 
+class SceneryRemoval(_Strict):
+    """One auto-placed scenery object removed by hand in the Terrain step: its kind and WGS84 lon / lat. Matched to
+    the found (or generated, for ground cover) object at that place with a small tolerance at Build."""
+
+    kind: Literal["tree", "building", "grass", "shrub", "stone"]
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+
+    @field_validator("lon", "lat")
+    @classmethod
+    def _seven_decimals(cls, v):
+        return round(float(v), 7)
+
+
 class SceneryConfig(_Strict):
     """Trees and buildings beside the road, detected in a classified LiDAR point cloud (process/scenery.py) and placed
     as objects in the Stage IR: trees as the game's own foliage meshes, buildings as boxes. Off unless enabled; built
@@ -574,6 +588,8 @@ class SceneryConfig(_Strict):
     enabled: bool = False
     trees: bool = True
     buildings: bool = True
+    # auto-placed objects removed by hand (Terrain, Remove objects): kind and lon / lat, matched at Build
+    removed: list[SceneryRemoval] = []
     # m beyond the road's edge out to which objects are placed: fewer objects, less for the game to draw
     max_distance_m: float = Field(default=60.0, ge=5.0, le=250.0)
     # m beyond the road's edge out to which trees are placed past max_distance_m (the horizon; the game's own meshes
@@ -1509,11 +1525,24 @@ def set_scenery(text: str, change: dict) -> str:
         cur = SceneryConfig(**cur).model_dump()
     except ValueError as e:
         raise StageError(f"[scenery]: {e}") from None
+
+    def lit(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return json.dumps(v)
+        return repr(v)
+
+    removed = cur.pop("removed", [])
     block = (
         "[scenery]  # trees and buildings from the LiDAR, placed beside the road (docs/stage-format.md)\n"
-        + "".join(f"{k} = {('true' if v else 'false') if isinstance(v, bool) else repr(v)}\n" for k, v in cur.items())
+        + "".join(f"{k} = {lit(v)}\n" for k, v in cur.items())
         + "\n"
     )
+    for r in removed:
+        block += (
+            f'[[scenery.removed]]\nkind = "{r["kind"]}"\nlon = {float(r["lon"]):.7f}\nlat = {float(r["lat"]):.7f}\n\n'
+        )
     return replace_blocks(text, {"scenery": block})
 
 

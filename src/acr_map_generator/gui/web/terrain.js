@@ -130,6 +130,7 @@ terrain.enter = function () {
 };
 
 terrain.leave = function () {
+  if (terrain.removeMode) terrain.toggleRemove(false);
   terrain.cancelAdd(true);
   if (terrain.gap.i !== null) terrain.hl = null;
   terrain.gap.hide();
@@ -216,6 +217,7 @@ for (const b of document.querySelectorAll("#terrain-views button")) b.onclick = 
 
 // no stage chosen: every stage's line, each one a click away
 terrain.none = function (keepView = true) {
+  if (terrain.removeMode) terrain.toggleRemove(false);
   terrain.cancelAdd(true);
   terrain.hl = null;
   terrain.gap.hide();
@@ -246,6 +248,7 @@ terrain.none = function (keepView = true) {
 
 terrain.select = async function (o, keepView = false) {
   stageProfile(o); // the elevation graph under the map, as in Route
+  if (terrain.removeMode) terrain.toggleRemove(false);
   terrain.cancelAdd(true);
   terrain.gap.hide();
   terrain.picked = terrain.hl = null;
@@ -1636,6 +1639,7 @@ const paletteName = (p) => t(`terrain.palette.${p}`, { defaultValue: p });
 const densityName = (d) => t(`terrain.density.${d}`, { defaultValue: d });
 const sceneryCanvas = L.canvas({ padding: 0.5 }); // many trees: drawn on one canvas
 terrain.loadScenery = async function (o) {
+  if (terrain.removeMode) terrain.toggleRemove(false);
   planting.load(o); // those planted by hand: its own call
   terrain.sceneryFor = o;
   terrain.scenery = null;
@@ -1672,6 +1676,7 @@ terrain.renderScenery = function () {
     enabled.parentElement.title = t("terrain.scenery.enabled.title");
     for (const i of [enabled, trees, buildings, cover, dist, clear, pal, band, dens, green, ripe, toRoad, smaller, tall]) i.disabled = true;
     $("scenery-data").hidden = true;
+    terrain.renderSceneryRemove();
     return;
   }
   const c = s.config;
@@ -1747,6 +1752,7 @@ terrain.renderScenery = function () {
   $("scenery-conifers-out").textContent = `${c.conifer_pct}%`;
   $("scenery-conifers").disabled = trees.disabled || !c.trees;
   terrain.renderSceneryData();
+  terrain.renderSceneryRemove();
 };
 // what the trees and buildings cost in the game: about how much the last Stage IR's trees, houses and ground cover add
 // to the installed stage (the LiDAR downloaded for them on this computer: Settings)
@@ -1847,6 +1853,7 @@ terrain.drawScenery = function () {
       ? t("terrain.scenery.notPlaced")
       : "";
   $("scenery-show-row").hidden = !$("scenery-stats").textContent;
+  terrain.renderSceneryRemove();
   if (v && v.trees.length + nb) {
     for (const b of v.buildings)
       L.polygon(b.map(ll), { renderer: sceneryCanvas, color: "#5d4037", weight: 1, fillColor: "#a1887f", fillOpacity: 0.7, interactive: false }).addTo(g);
@@ -1887,6 +1894,105 @@ terrain.applyScenery = function () {
   const on = boxOn("scenery") && step && terrain.sceneryFor === state.stage && terrain.sceneryLayer.getLayers().length > 0;
   if (on) terrain.sceneryLayer.addTo(map);
   else map.removeLayer(terrain.sceneryLayer);
+};
+
+// --- Remove objects (Terrain, Trees and buildings): click an auto-placed object on the map, from the last Build's
+// placement plan (export.scenery.write_plan / plan_candidates); each deletion goes into [scenery] removed in the
+// Terrain draft. Save keeps it; Build leaves the objects out of the Stage IR. ---
+terrain.removeMode = false;
+terrain.sceneryKind = (kind) => t(`terrain.scenery.remove.kind.${kind}`);
+terrain.toggleRemove = function (on) {
+  const want = on === undefined ? !terrain.removeMode : !!on;
+  if (want && (!state.stage || !terrain.scenery || !terrain.scenery.config.enabled)) return;
+  if (want) {
+    if (state.edit) toggleEdit(false);
+    if (state.lineEdit) toggleLine(false);
+    if (terrain.adding) terrain.cancelAdd(true);
+    if (typeof zone !== "undefined" && zone.on) zone.cancel();
+    if (typeof sideDraw !== "undefined" && sideDraw.on) sideDraw.cancel();
+    if (typeof measure !== "undefined" && measure.on) measure.toggle();
+  }
+  terrain.removeMode = want;
+  map.getContainer().style.cursor = want ? "crosshair" : "";
+  $("scenery-remove-toggle").classList.toggle("active", want);
+  if (want) setStatus(t("terrain.scenery.remove.hint"));
+  else if ($("status").textContent === t("terrain.scenery.remove.hint")) setStatus("");
+};
+terrain.renderSceneryRemove = function () {
+  const c = terrain.scenery && terrain.scenery.config;
+  const v = terrain.sceneryView;
+  const n = c && Array.isArray(c.removed) ? c.removed.length : 0;
+  const placed = !!(v && ((v.trees && v.trees.length) || (v.buildings && v.buildings.length)));
+  const show = !!(c && c.enabled && (placed || n));
+  $("scenery-remove-row").hidden = !show;
+  $("scenery-remove-restore").hidden = !n;
+  $("scenery-remove-count").textContent = n ? ` (${n})` : "";
+  if (!show && terrain.removeMode) terrain.toggleRemove(false);
+};
+terrain.refreshSceneryView = async function (o) {
+  const v = await api("scenery_view", o.label).catch(() => null);
+  if (state.stage !== o) return;
+  terrain.sceneryView = v;
+  terrain.drawScenery();
+};
+terrain.removeSceneryObject = async function (o, c) {
+  try {
+    const row = await api("remove_scenery", o.label, c.kind, c.lon, c.lat);
+    if (state.stage !== o) return;
+    if (row.file) terrain.markUnsaved(o);
+    terrain.scenery = row;
+    terrain.renderScenery();
+    await terrain.refreshSceneryView(o);
+    map.closePopup();
+    setStatus(t("terrain.scenery.remove.done", { stage: shown(o), kind: terrain.sceneryKind(c.kind) }));
+  } catch (e) {
+    reportError(e.message);
+  }
+};
+terrain.showSceneryCandidates = function (o, latlng, cands) {
+  const box = el("div", { className: "scenery-remove-popup" });
+  box.append(el("div", { className: "muted small", textContent: cands.length > 1 ? `${cands.length} ${t("terrain.scenery.remove.more")}` : t("terrain.scenery.remove.hint").split(":")[0] }));
+  for (const c of cands) {
+    const b = el("button", {
+      type: "button",
+      textContent: `${t("terrain.scenery.remove.at", { kind: terrain.sceneryKind(c.kind) })} · ${c.distance_m.toFixed(1)} m`,
+    });
+    b.onclick = () => terrain.removeSceneryObject(o, c);
+    box.append(b);
+  }
+  L.popup({ minWidth: 220, closeButton: true }).setLatLng(latlng).setContent(box).openOn(map);
+};
+map.on("click", async (e) => {
+  if (!terrain.removeMode || state.stage !== terrain.sceneryFor || !state.stage) return;
+  if (state.stepNo !== STEP.terrain || state.edit || state.lineEdit || terrain.adding) return;
+  if ((typeof zone !== "undefined" && zone.on) || (typeof sideDraw !== "undefined" && sideDraw.on) || measure.on) return;
+  const o = state.stage;
+  const p = map.latLngToContainerPoint(e.latlng);
+  const radius = Math.max(0.75, Math.min(6, map.distance(e.latlng, map.containerPointToLatLng(p.add(L.point(10, 0))))));
+  try {
+    const r = await api("scenery_candidates", o.label, [e.latlng.lng, e.latlng.lat], radius);
+    if (state.stage !== o || !terrain.removeMode) return;
+    if (!r.candidates || !r.candidates.length) return setStatus(t("terrain.scenery.remove.none"));
+    terrain.showSceneryCandidates(o, e.latlng, r.candidates);
+  } catch (err) {
+    reportError(err.message);
+  }
+});
+$("scenery-remove-toggle").onclick = () => terrain.toggleRemove();
+$("scenery-remove-restore").onclick = async () => {
+  const o = state.stage;
+  if (!o) return;
+  try {
+    const row = await api("restore_scenery", o.label);
+    if (state.stage !== o) return;
+    if (row.file) terrain.markUnsaved(o);
+    terrain.scenery = row;
+    terrain.renderScenery();
+    await terrain.refreshSceneryView(o);
+    setStatus(t("terrain.scenery.remove.restored", { stage: shown(o) }));
+  } catch (e) {
+    reportError(e.message);
+  }
 };
 
 // the language changed (Settings): what this file drew, drawn again from what it has (no call to the app)

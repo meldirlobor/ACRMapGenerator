@@ -846,6 +846,160 @@ def low_as_forest(trees: list[dict]) -> list[dict]:
     return out
 
 
+REMOVED_TOL_M = 0.15  # m: a removed object matches the found object within this distance
+
+
+def removed_points(stage: Stage) -> dict[str, np.ndarray]:
+    """The stage's hand-removed scenery objects, by kind, in the working CRS: {kind: [[x, y], ...]}."""
+    sc = getattr(getattr(stage, "config", None), "scenery", None)
+    removed = getattr(sc, "removed", None) or []
+    if not removed:
+        return {}
+    from pyproj import Transformer
+
+    tr = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+    out: dict[str, list[tuple[float, float]]] = {}
+    for r in removed:
+        kind = r.get("kind") if isinstance(r, dict) else getattr(r, "kind", None)
+        lon = r.get("lon") if isinstance(r, dict) else getattr(r, "lon", None)
+        lat = r.get("lat") if isinstance(r, dict) else getattr(r, "lat", None)
+        if kind is None or lon is None or lat is None:
+            continue
+        x, y = tr.transform(float(lon), float(lat))
+        out.setdefault(str(kind), []).append((float(x), float(y)))
+    return {k: np.asarray(v, dtype=np.float64) for k, v in out.items() if v}
+
+
+def kept_mask(items: list[dict], dropped: np.ndarray | None) -> np.ndarray:
+    """Which items (with x, y) are not among the removed points (within REMOVED_TOL_M)."""
+    keep = np.ones(len(items), dtype=bool)
+    if not len(items) or dropped is None or not len(dropped):
+        return keep
+    xy = np.array([[float(it["x"]), float(it["y"])] for it in items], dtype=np.float64)
+    for x, y in dropped:
+        keep &= (xy[:, 0] - x) ** 2 + (xy[:, 1] - y) ** 2 > REMOVED_TOL_M**2
+    return keep
+
+
+def without_removed(items: list[dict], dropped: np.ndarray | None) -> tuple[list[dict], int]:
+    """(the items not removed by hand, how many were dropped)."""
+    if not items:
+        return items, 0
+    keep = kept_mask(items, dropped)
+    n = int((~keep).sum())
+    return ([it for it, k in zip(items, keep) if k] if n else items), n
+
+
+def _point_removed(kind: str, x: float, y: float, removed: dict[str, np.ndarray]) -> bool:
+    dropped = removed.get(kind)
+    if dropped is None or not len(dropped):
+        return False
+    return bool((((dropped[:, 0] - x) ** 2 + (dropped[:, 1] - y) ** 2) <= REMOVED_TOL_M**2).any())
+
+
+def _plan_path(stage: Stage, ir_id: str) -> Path:
+    return stage.area.data_dir / "scenery_plan" / f"{ir_id}.npz"
+
+
+def write_plan(stage: Stage, placed: dict | None, ir_id: str) -> None:
+    """Write a compact map of the objects the last Build placed for the Remove objects tool: positions and kinds
+    only, in the working CRS (NPZ in <stage>/build/scenery_plan/<ir id>.npz, not part of the Stage IR)."""
+    path = _plan_path(stage, ir_id)
+    if placed is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def xy(items):
+        return np.array([[float(it["x"]), float(it["y"])] for it in items], dtype=np.float64).reshape(-1, 2)
+
+    trees = placed.get("trees") or []
+    blds = placed.get("buildings") or []
+    cover = placed.get("cover") or {}
+    arrays = {
+        "tree_xy": xy(trees),
+        "tree_planted": np.array([bool(t.get("planted")) for t in trees], dtype=bool),
+        "building_xy": xy(blds),
+        "building_lw": np.array([[float(b["length"]), float(b["width"])] for b in blds], dtype=np.float64).reshape(
+            -1, 2
+        ),
+        "building_angle": np.array([float(b["angle"]) for b in blds], dtype=np.float64),
+        "grass_xy": xy(cover.get("grass") or []),
+        "shrub_xy": xy(cover.get("shrub") or []),
+        "stone_xy": xy(cover.get("stone") or []),
+    }
+    tmp = path.with_name(path.name + ".tmp.npz")
+    np.savez_compressed(tmp, **arrays)
+    tmp.replace(path)
+
+
+def plan_candidates(stage: Stage, lon: float, lat: float, radius_m: float = 3.0, limit: int = 8) -> list[dict]:
+    """Placed scenery objects from the last Build at or near (lon, lat): [{kind, lon, lat, distance_m}], nearest first.
+    Kinds: tree, building, grass, shrub, stone. Hand-planted trees and already removed objects are left out."""
+    from pyproj import Transformer
+
+    if not getattr(getattr(stage.config, "scenery", None), "enabled", False):
+        return []
+    irc = getattr(getattr(stage.config, "export", None), "stage_ir", None)
+    if irc is None:
+        return []
+    path = _plan_path(stage, irc.id)
+    if not path.is_file():
+        return []
+    try:
+        with np.load(path) as z:
+            data = {k: np.array(z[k]) for k in z.files}
+    except (OSError, ValueError, KeyError):
+        return []
+    fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
+    inv = Transformer.from_crs(stage.area.crs, "EPSG:4326", always_xy=True)
+    x, y = fwd.transform(float(lon), float(lat))
+    removed = removed_points(stage)
+    found: list[tuple[float, dict]] = []
+
+    def add(kind: str, px: float, py: float, dist: float) -> None:
+        if _point_removed(kind, px, py, removed):
+            return
+        olo, ola = inv.transform(px, py)
+        found.append(
+            (
+                dist,
+                {"kind": kind, "lon": round(float(olo), 7), "lat": round(float(ola), 7), "distance_m": round(dist, 2)},
+            )
+        )
+
+    r = max(float(radius_m), 0.1)
+    trees = data.get("tree_xy", np.zeros((0, 2)))
+    planted = data.get("tree_planted", np.zeros(len(trees), bool))
+    if len(trees):
+        d = np.hypot(trees[:, 0] - x, trees[:, 1] - y)
+        for i in np.flatnonzero((d <= r) & ~planted):
+            add("tree", float(trees[i, 0]), float(trees[i, 1]), float(d[i]))
+    for kind in ("grass", "shrub", "stone"):
+        pts = data.get(f"{kind}_xy", np.zeros((0, 2)))
+        if not len(pts):
+            continue
+        d = np.hypot(pts[:, 0] - x, pts[:, 1] - y)
+        for i in np.flatnonzero(d <= min(r, 2.0)):
+            add(kind, float(pts[i, 0]), float(pts[i, 1]), float(d[i]))
+    bxy, blw, bang = (
+        data.get("building_xy", np.zeros((0, 2))),
+        data.get("building_lw", np.zeros((0, 2))),
+        data.get("building_angle", np.zeros(0)),
+    )
+    if len(bxy):
+        dx, dy = bxy[:, 0] - x, bxy[:, 1] - y
+        c, s = np.cos(bang), np.sin(bang)
+        u, v = dx * c + dy * s, -dx * s + dy * c
+        du = np.maximum(np.abs(u) - blw[:, 0] / 2, 0.0)
+        dv = np.maximum(np.abs(v) - blw[:, 1] / 2, 0.0)
+        d = np.hypot(du, dv)
+        for i in np.flatnonzero(d <= r):
+            add("building", float(bxy[i, 0]), float(bxy[i, 1]), float(d[i]))
+    found.sort(key=lambda t: t[0])
+    return [c for _, c in found[: max(1, int(limit))]]
+
+
 def place(
     stage: Stage,
     trees: list[dict],
@@ -864,6 +1018,11 @@ def place(
     kinds = palette(stage)
     style = palette_name(stage)
     out_t, out_b, left = [], [], {"too far": 0, "too close": 0, "outside the stage": 0}
+    removed = removed_points(stage)
+    trees, n_removed_t = without_removed(trees, removed.get("tree"))
+    blds, n_removed_b = without_removed(blds, removed.get("building"))
+    if n_removed_t + n_removed_b:
+        left["removed"] = n_removed_t + n_removed_b
     if not cfg.trees:
         trees = [t for t in trees if t.get("planted")]
     if trees:
@@ -1570,6 +1729,13 @@ def build_objects(stage: Stage, ground: Ground, cl: np.ndarray, hw, origin: tupl
         cover["grass"] += fields["grass"]
         cover["left_out"]["over the limit"] += fields["over the limit"]
         placed["fields"] = fields["fields"]
+    removed = removed_points(stage)
+    n_removed_cover = 0
+    for k in ("grass", "shrub", "stone"):
+        cover[k], n = without_removed(cover[k], removed.get(k))
+        n_removed_cover += n
+    if n_removed_cover:
+        placed["left_out"]["removed"] = placed["left_out"].get("removed", 0) + n_removed_cover
     placed["cover"] = {k: cover[k] for k in ("grass", "shrub", "stone")}
     placed["grass_zones"] = cover["zones"]
     for k, v in cover["left_out"].items():

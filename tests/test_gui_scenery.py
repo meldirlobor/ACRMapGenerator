@@ -37,6 +37,7 @@ def test_scenery_choices_before_and_after_the_stage_file(tmp_path, monkeypatch):
         "fill_ripe_fields": True,
         "fields_to_road": True,
         "fields_smaller_by_road": True,
+        "removed": [],
     }
     assert sc["distances"] == list(SCENERY_DISTANCES) and sc["clearance_min"] == SCENERY_CLEARANCE_M
     assert sc["file"] is False
@@ -203,3 +204,50 @@ def test_the_scenery_reads_the_stage_once_and_shows_one_that_does_not_load(tmp_p
     res.stage_path.write_text(res.stage_path.read_text(encoding="utf-8") + "\n[nonsense]\nx = 1\n", encoding="utf-8")
     sc = s.scenery("SS1 Test")
     assert "does not load" in sc["support"]["notes"][0] and sc["data"]["mod"] is None
+
+
+def test_removed_scenery_objects_go_into_the_stage_file_and_back(tmp_path, monkeypatch):
+    s = _session(tmp_path, monkeypatch)
+    res = s.write("SS1 Test")  # makes the stage file
+    sc = s.remove_scenery("SS1 Test", "tree", 2.50000004, 46.0)
+    assert sc["config"]["removed"] == [{"kind": "tree", "lon": 2.5, "lat": 46.0}]
+    assert _saved(res)["scenery"]["removed"] == [{"kind": "tree", "lon": 2.5, "lat": 46.0}]
+    s.remove_scenery("SS1 Test", "tree", 2.5, 46.0)  # the same object twice: one entry
+    assert len(s.scenery("SS1 Test")["config"]["removed"]) == 1
+    sc = s.remove_scenery("SS1 Test", "grass", 2.6, 46.1)
+    assert [r["kind"] for r in sc["config"]["removed"]] == ["tree", "grass"]
+    sc = s.restore_scenery("SS1 Test")
+    assert sc["config"]["removed"] == [] and "removed" not in _saved(res)["scenery"]
+    with pytest.raises(Exception, match="scenery kind"):
+        s.remove_scenery("SS1 Test", "lamp post", 2.6, 46.1)
+
+
+def test_removed_trees_leave_the_map_view(tmp_path, monkeypatch):
+    from pyproj import Transformer
+
+    from acr_map_generator.core import stage as stage_mod
+
+    s = _session(tmp_path, monkeypatch)
+    s.set_scenery("SS1 Test", {"enabled": True, "max_distance_m": 60})
+    path = s.write("SS1 Test").stage_path
+    st = stage_mod.load_stage(s.stage("SS1 Test").stage_id)
+    x = np.arange(0.0, 401.0, 2.0)
+    road = {"cl": np.column_stack([x, 0 * x, 0 * x]), "hw": (np.full(len(x), 2.0),) * 2, "s": x}
+    from acr_map_generator.process import centreline
+
+    monkeypatch.setattr(centreline, "centreline_inputs", lambda stage: road)
+    tree = {"ground": 0.0, "height": 10.0, "crown_r": 3.0, "kind": "conifer"}
+    trees = [{"x": float(x), "y": 20.0, **tree} for x in (100, 200)]
+    d = path.parent / "build" / "scenery"
+    d.mkdir(parents=True)
+    (d / "trees.json").write_text(json.dumps({"trees": trees}), encoding="utf-8")
+    (d / "buildings.json").write_text('{"buildings": []}', encoding="utf-8")
+    (d / "index.json").write_text('{"landcover": null}', encoding="utf-8")
+    assert len(s.scenery_view("SS1 Test")["trees"]) == 2
+    inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
+    lon, lat = inv.transform(100.0, 20.0)
+    s.remove_scenery("SS1 Test", "tree", lon, lat)
+    view = s.scenery_view("SS1 Test")  # in the Terrain draft: left out at once
+    assert len(view["trees"]) == 1 and abs(view["trees"][0][0] - 200.0) > 1  # the one at x = 200 stays
+    s.restore_scenery("SS1 Test")
+    assert len(s.scenery_view("SS1 Test")["trees"]) == 2
