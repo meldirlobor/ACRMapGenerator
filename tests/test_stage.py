@@ -523,3 +523,13 @@ def test_a_gravel_ditch_beside_a_dirt_road_is_drawn_in_its_soil():
         assert textured[f"ditch_{lining}"]["road_edge_ground"] == soil, style
         assert textured[f"ground_{lining}_tile_m"] > 0
         assert code not in textured["road_edge_open_codes"]  # a lining, not the ground beside it
+
+
+def test_gravel_strip_range_is_off_to_one_metre():
+    from acr_map_generator.core.stage import ADVANCED_RANGES, RoadsideConfig
+
+    assert RoadsideConfig().edge_strip_m == 0.4
+    assert RoadsideConfig(edge_strip_m=1.0).edge_strip_m == 1.0
+    assert ADVANCED_RANGES["roadside"]["edge_strip_m"] == (0, 1.0, 0.05)
+    with pytest.raises(ValueError):
+        RoadsideConfig(edge_strip_m=1.01)

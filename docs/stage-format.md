@@ -507,7 +507,7 @@ enabled = true
 # rockface_min_slope_deg = 60 # ... boulders instead where it is bare rock or at least this steep
 # loose_stones_pct = 100      # loose stones on gravel and along Alsace's asphalt, % of the game's own (0-200; 0: none);
                               # laid whether or not the roadside is enabled
-# edge_strip_m = 0.4          # gravel and dirt along the road's edge on the verge, wandering +-20 % (0-0.5; 0: none)
+# edge_strip_m = 0.4          # gravel and dirt along the road's edge on the verge, wandering +-20 % (0-1; 0: none)
 runs = [  # where they go (Terrain: Auto-place, then edited): side of the line's direction, ends (lon, lat) on the road
   { kind = "guardrail", side = "right", start = [1.2609341, 41.1861322], end = [1.2608171, 41.1858451] },
   # a ditch can set its own depth (m below the road edge, 0.05-1) and lining; without them, by the terrain and the stage's

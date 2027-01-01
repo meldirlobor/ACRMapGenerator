@@ -497,7 +497,7 @@ class RoadsideConfig(_Strict):
     # such a cut gets boulders where it is bare rock (the scenery step's) or steeper than this
     rockface_min_slope_deg: float = Field(default=60.0, gt=0, le=90)
     # m of gravel and dirt along the road's edge on the verge (wandering a little; a lined ditch keeps its lining); 0: none
-    edge_strip_m: float = Field(default=0.4, ge=0.0, le=0.5)
+    edge_strip_m: float = Field(default=0.4, ge=0.0, le=1.0)
     # how many loose stones lie on gravel and along Alsace's asphalt (export/pebbles.py), % of the game's own stages'; 0:
     # none. As the painted lines, whether or not the roadside is enabled
     loose_stones_pct: int = Field(default=100, ge=0, le=200)
@@ -1261,7 +1261,7 @@ ADVANCED_RANGES = {
         "guardrail_bend_radius_m": (0, 200, 10),
         "guardrail_bend_drop_m": (0.5, 5, 0.5),
         "rockface_min_slope_deg": (50, 90, 5),
-        "edge_strip_m": (0, 0.5, 0.05),
+        "edge_strip_m": (0, 1.0, 0.05),
         "loose_stones_pct": (0, 200, 10),
     },
     "road_lines": {"centre_min_width_m": (3, 8, 0.5), "solid_radius_m": (50, 400, 10)},
