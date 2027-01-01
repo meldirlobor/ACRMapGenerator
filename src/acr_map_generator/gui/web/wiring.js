@@ -330,6 +330,33 @@ window.addEventListener("pywebviewready", async () => {
     e.stopPropagation();
     if (e.key === "Enter") e.target.blur();
   };
+  // Reset to Default: General Road Width back to Auto and every edge drawn by hand with W cleared (saved ones on
+  // the next Save/Build), so the stage returns to the measured width.
+  $("road-width-reset").onclick = async () => {
+    const o = state.stage;
+    if (!o) return;
+    try {
+      const r = await api("reset_road_width", o.label);
+      if (state.stage !== o) return;
+      if (state.preview) {
+        state.preview.general_road_width_m = r.general_road_width_m;
+        $("road-width-general").value = roadWidthField();
+        setRoadWidthPlaceholder(state.preview.measured_road_width_m);
+      } else $("road-width-general").value = "";
+      edgeEdit.undoStack = [];
+      if (edgeEdit.on) await edgeEdit.load(o);
+      else {
+        edgeEdit.label = null;
+        await edgeEdit.showFor(o);
+      }
+      await refreshOutline(o);
+      refreshFetchSoon();
+      if (state.stepNo === STEP.build) refreshStates();
+      setStatus(t("route.roadWidth.reset.done", { stage: shown(o) }));
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;

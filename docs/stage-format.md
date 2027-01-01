@@ -391,7 +391,8 @@ Save writes it into the stage's route file with its line and placemarks, a featu
 ([projects.md](projects.md)). The Stage IR's gates and terrain mesh (and the package's) take a side drawn in their
 place, where it crosses the line's cross-sections (within 15 m of the line), even over the General Road Width. A
 change of the General Road Width or of the drawn edges makes Build update the Stage IR, package, scenery and tree
-placement; Fetch is not needed.
+placement; Fetch is not needed. The Route step's Reset to Default sets General Road Width back to Auto and clears
+all edges drawn by hand (saved ones on the next Save/Build).
 
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 

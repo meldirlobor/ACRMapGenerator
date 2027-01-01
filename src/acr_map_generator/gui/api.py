@@ -552,6 +552,11 @@ class Api(AppApi):
         return self._session.set_road_width(key, width)
 
     @_safe
+    def reset_road_width(self, key: str) -> dict:
+        """Reset a stage's road width to Auto: General Road Width and every edge drawn by hand with W."""
+        return self._session.reset_road_width(key)
+
+    @_safe
     def looks(self) -> dict:
         """The Terrain step: per stage its road and roadside choices (Session.looks), and the road looks to choose from."""
         from ..core.stage import ROAD_AUTO, ROAD_LOOKS

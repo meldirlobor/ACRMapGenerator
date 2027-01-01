@@ -694,6 +694,52 @@ class Session:
             self._road_widths[st.label] = value
         return {"general_road_width_m": value, "file": False}
 
+    def measured_road_width(self, key: str) -> float | None:
+        """The stage's measured road width (median, m, one decimal) from its centre line; None before a Fetch."""
+        st = self.stage(key)
+        if not stage_exists(st.stage_id):
+            return None
+        try:
+            stage = stage_mod.load_stage(st.stage_id)
+        except (OSError, ValueError, StageError):
+            return None
+        from .core import manifest
+        from .core.files import read_feature
+
+        path = manifest.layer_path(stage.area, "centreline")
+        if path is None:
+            return None
+        try:
+            props = read_feature(path)["properties"]
+            w = props.get("width_m")
+            if isinstance(w, dict) and w.get("median") is not None:
+                return round(float(w["median"]), 1)
+            hw = props.get("half_width_m")
+            return round(2 * float(np.median(hw)), 1) if hw else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def reset_road_width(self, key: str) -> dict:
+        """Reset every road-width change of the stage to Auto: General Road Width and the road edges drawn by hand
+        with W. Saved edges go on the next Save/Build; the drawn edges are cleared for the session at once."""
+        st = self.stage(key)
+        res = self.set_road_width(key, None)
+        from .core.road_edges import read_edges
+
+        with self._lock:
+            had_pending = bool(self._road_edges.get(st.label))
+            had_file = False
+            if stage_exists(st.stage_id):
+                try:
+                    had_file = bool(read_edges(stage_file_for(st.stage_id)))
+                except OSError:
+                    had_file = False
+            if had_file:  # Save/Build writes the route file without them
+                self._road_edges[st.label] = []
+            else:
+                self._road_edges.pop(st.label, None)  # back to the saved default (none)
+        return {**res, "drawn_cleared": had_file or had_pending, "edited": self.edited}
+
     def rename(self, key: str, name: str) -> None:
         """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
         (<location>_<stage code>)."""
@@ -1064,6 +1110,7 @@ class Session:
             "crs": a.crs,
             "route_km": round(a.route_km, 3),
             "general_road_width_m": self._road_width(st),
+            "measured_road_width_m": self.measured_road_width(key),
             "roads": a.roads,
             "road_runs": a.runs,
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in a.trace.coords],
