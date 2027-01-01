@@ -286,6 +286,79 @@ window.addEventListener("pywebviewready", async () => {
   // the list stays put on the screen: a scroll of the panel under it closes it
   document.addEventListener("scroll", (e) => e.target.closest && !e.target.closest("#stage-place-list") && ($("stage-place-list").hidden = true), true);
   $("stage-place").onchange = applyPlace;
+  // General Road Width: total metres, one decimal; blank: Auto (the measured width). Written into the stage file
+  // when it has one, else kept until its first Fetch/Build (Route step, set_road_width).
+  const roadWidthField = () => {
+    const v = state.preview && state.preview.general_road_width_m;
+    return v == null ? "" : Number(v).toFixed(1);
+  };
+  const applyRoadWidth = async () => {
+    const o = state.stage;
+    if (!o) return;
+    const raw = $("road-width-general").value.trim();
+    const value = raw === "" ? null : Math.round(Number(raw) * 10) / 10;
+    if (raw !== "" && (!Number.isFinite(value) || value < 1 || value > 20)) {
+      reportError(t("route.roadWidth.bad"));
+      $("road-width-general").value = roadWidthField();
+      return;
+    }
+    if (value === (state.preview ? state.preview.general_road_width_m : null)) {
+      $("road-width-general").value = roadWidthField();
+      return;
+    }
+    try {
+      const r = await api("set_road_width", o.label, value);
+      if (state.stage !== o) return;
+      if (state.preview) state.preview.general_road_width_m = r.general_road_width_m;
+      $("road-width-general").value = roadWidthField();
+      if (edgeEdit.on) await edgeEdit.load(o);
+      else if (edgeEdit.label === o.label) edgeEdit.passive();
+      refreshFetchSoon();
+      if (state.stepNo === STEP.build) refreshStates();
+      const shownM = r.general_road_width_m == null ? "" : Number(r.general_road_width_m).toFixed(1);
+      const key = r.file
+        ? r.general_road_width_m == null ? "route.roadWidth.auto" : "route.roadWidth.set"
+        : r.general_road_width_m == null ? "route.roadWidth.pendingAuto" : "route.roadWidth.pending";
+      setStatus(t(key, { stage: shown(o), width: shownM }));
+    } catch (e) {
+      reportError(e.message);
+      $("road-width-general").value = roadWidthField();
+    }
+  };
+  $("road-width-general").onchange = applyRoadWidth;
+  $("road-width-general").onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") e.target.blur();
+  };
+  // Reset to Default: General Road Width back to Auto and every edge drawn by hand with W cleared (saved ones on
+  // the next Save/Build), so the stage returns to the measured width. mousedown kept on the field: a value typed
+  // but not left yet is not sent before the reset.
+  $("road-width-reset").onmousedown = (e) => e.preventDefault();
+  $("road-width-reset").onclick = async () => {
+    const o = state.stage;
+    if (!o) return;
+    try {
+      const r = await api("reset_road_width", o.label);
+      if (state.stage !== o) return;
+      if (state.preview) {
+        state.preview.general_road_width_m = r.general_road_width_m;
+        $("road-width-general").value = roadWidthField();
+        setRoadWidthPlaceholder(state.preview.measured_road_width_m);
+      } else $("road-width-general").value = "";
+      edgeEdit.undoStack = [];
+      if (edgeEdit.on) await edgeEdit.load(o);
+      else {
+        edgeEdit.label = null;
+        await edgeEdit.showFor(o);
+      }
+      await refreshOutline(o);
+      refreshFetchSoon();
+      if (state.stepNo === STEP.build) refreshStates();
+      setStatus(t("route.roadWidth.reset.done", { stage: shown(o) }));
+    } catch (e) {
+      reportError(e.message);
+    }
+  };
   $("osm-to-marks").onclick = osmToMarks;
   $("edit").onclick = () => toggleEdit();
   $("revert").onclick = revertStage;

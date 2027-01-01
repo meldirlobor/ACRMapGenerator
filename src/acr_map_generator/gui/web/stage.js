@@ -154,6 +154,14 @@ function render(p) {
   if (!$("toml-panel").hidden) showToml();
 }
 
+// the measured width shown in General Road Width's placeholder when blank: "Auto (measured 7.8m)"
+function setRoadWidthPlaceholder(measured) {
+  const w = measured == null ? NaN : Number(measured);
+  $("road-width-general").placeholder = Number.isFinite(w)
+    ? t("route.roadWidth.placeholderMeasured", { width: w.toFixed(1) })
+    : t("route.roadWidth.placeholder");
+}
+
 // the stage panel's text (Route): its facts, errors, surfaces, timing and warnings
 function renderPanel(p) {
   $("stage-box").hidden = false;
@@ -161,6 +169,8 @@ function renderPanel(p) {
   revertLabel();
   $("stage-title").textContent = shown(state.stage);
   $("stage-place").value = placeOf(state.stage);
+  $("road-width-general").value = p.general_road_width_m == null ? "" : Number(p.general_road_width_m).toFixed(1);
+  setRoadWidthPlaceholder(p.measured_road_width_m);
   const timedKm = (() => {
     const s = p.marks.find((m) => m.timing === "start"), f = p.marks.find((m) => m.timing === "finish");
     return s && f ? km(f.km - s.km) : null;

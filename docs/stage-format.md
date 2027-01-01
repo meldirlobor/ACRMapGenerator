@@ -108,6 +108,7 @@ roads = ["D 413", "D 13"]          # import: OSM refs along the line
 # length_km = 0.0                 # by hand: published timed length, when there is one
 surface = "TarmacSmooth"           # import: 'TarmacSmooth' at the line start
 # edges_from_imagery = false      # by hand: road edges from the terrain only (on: the aerial imagery's where it shows)
+# general_road_width_m = 5.0      # by hand (Route): total width, m, one decimal, split evenly around the line; unset: measured
 
 [[route.surfaces]]                 # import: 'GravelHard', 'TarmacSmooth' along the line
 surface = "GravelHard"
@@ -375,13 +376,23 @@ spectators; and the service park. The game's own marshals
 The road's width is measured on each side of the line on its own (Fetch, the centreline step): the edge in the aerial
 imagery where it shows (imagery of 50 cm or finer, a clear or steady change of colour, no trees over the road, not a
 shadow's), else the edge in the terrain (DTM); at least 3 m wide. `[route] edges_from_imagery = false` takes the
-terrain's only, for a stage whose imagery does not help (it differs by region). Where it is still wrong, the left or right edge is drawn in the
-app (Route, W), as the line is refined (L): the measured edge is the guide to start from (points on it, dragged, a
-smooth curve through them); once changed, the side is the line drawn, all along. Save writes it into the stage's
-route file with its line and placemarks, a feature with the role `edge` ([projects.md](projects.md)). The centre
-line keeps the edges as measured (`left_m` / `right_m`, and `left_source` / `right_source`: 0 DTM, 1 imagery); the
-Stage IR's gates and terrain mesh (and the package's) take a side drawn in their place, where it crosses the line's
-cross-sections (within 15 m of the line). A change of them makes Build update the Stage IR; Fetch is not needed.
+terrain's only, for a stage whose imagery does not help (it differs by region).
+
+`[route] general_road_width_m` overrides the measured width for the whole stage: the total width in metres, one
+decimal place (1.0-20.0), split evenly either side of the line. Set it in the app (Route, General Road Width);
+unset (or blank in the app) keeps the measured width. The centre line keeps the edges as measured (`left_m` /
+`right_m`, and `left_source` / `right_source`: 0 DTM, 1 imagery); the exports and previews take the General Road
+Width in place of the measured edges.
+
+Where it is still wrong, the left or right edge is drawn in the
+app (Route, W), as the line is refined (L): the measured edge (or the General Road Width, when set) is the guide to
+start from (points on it, dragged, a smooth curve through them); once changed, the side is the line drawn, all along.
+Save writes it into the stage's route file with its line and placemarks, a feature with the role `edge`
+([projects.md](projects.md)). The Stage IR's gates and terrain mesh (and the package's) take a side drawn in their
+place, where it crosses the line's cross-sections (within 15 m of the line), even over the General Road Width. A
+change of the General Road Width or of the drawn edges makes Build update the Stage IR, package, scenery and tree
+placement; Fetch is not needed. The Route step's Reset to Default sets General Road Width back to Auto and clears
+all edges drawn by hand (saved ones on the next Save/Build).
 
 ### Pacenote edits: `<stage>.pacenotes.json` (optional, written by the app)
 

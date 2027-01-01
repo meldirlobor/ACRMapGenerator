@@ -87,6 +87,8 @@ class Session:
         self._colors: dict[str, str] = {}  # stage label -> its line colour as edited, "#rrggbb" (GUI)
         self._names: dict[str, str] = {}  # stage label -> its new name (GUI)
         self._places: dict[str, str] = {}  # stage label -> its place (menu name) as edited (GUI)
+        # stage label -> General Road Width chosen before the stage has a stage file (GUI); None: Auto
+        self._road_widths: dict[str, float | None] = {}
         # stage label -> road / roadside choices (GUI Terrain step) for a stage with no stage file yet: written with it
         self._looks: dict[str, dict] = {}
         self._scenery: dict[str, dict] = {}  # stage label -> its [scenery] choices (Terrain step) until it has a file
@@ -664,6 +666,80 @@ class Session:
             else:
                 self._places[st.label] = place
 
+    def _road_width(self, st: FileStage) -> float | None:
+        """The stage's General Road Width: edited before its stage file exists, else from the file (None: Auto)."""
+        with self._lock:
+            if st.label in self._road_widths:
+                return self._road_widths[st.label]
+        if not stage_exists(st.stage_id):
+            return None
+        try:
+            return stage_mod.read_general_road_width(stage_file_for(st.stage_id).read_text(encoding="utf-8"))
+        except OSError:
+            return None
+
+    def set_road_width(self, key: str, width: float | None) -> dict:
+        """Set the stage's General Road Width (total m, one decimal; None: Auto, the measured width). With a stage
+        file the [route] value is written at once (checked); before one exists it is kept until write()."""
+        st = self.stage(key)
+        value = stage_mod.general_road_width_value(width)
+        if stage_exists(st.stage_id):
+            stage_mod.edit_stage_file(
+                stage_file_for(st.stage_id), lambda text: stage_mod.set_general_road_width(text, value)
+            )
+            with self._lock:
+                self._road_widths.pop(st.label, None)
+            return {"general_road_width_m": value, "file": True}
+        with self._lock:
+            self._road_widths[st.label] = value
+        return {"general_road_width_m": value, "file": False}
+
+    def measured_road_width(self, key: str) -> float | None:
+        """The stage's measured road width (median, m, one decimal) from its centre line; None before a Fetch."""
+        st = self.stage(key)
+        if not stage_exists(st.stage_id):
+            return None
+        try:
+            stage = stage_mod.load_stage(st.stage_id)
+        except (OSError, ValueError, StageError):
+            return None
+        from .core import manifest
+        from .core.files import read_feature
+
+        path = manifest.layer_path(stage.area, "centreline")
+        if path is None:
+            return None
+        try:
+            props = read_feature(path)["properties"]
+            w = props.get("width_m")
+            if isinstance(w, dict) and w.get("median") is not None:
+                return round(float(w["median"]), 1)
+            hw = props.get("half_width_m")
+            return round(2 * float(np.median(hw)), 1) if hw else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def reset_road_width(self, key: str) -> dict:
+        """Reset every road-width change of the stage to Auto: General Road Width and the road edges drawn by hand
+        with W. Saved edges go on the next Save/Build; the drawn edges are cleared for the session at once."""
+        st = self.stage(key)
+        res = self.set_road_width(key, None)
+        from .core.road_edges import read_edges
+
+        with self._lock:
+            had_pending = bool(self._road_edges.get(st.label))
+            had_file = False
+            if stage_exists(st.stage_id):
+                try:
+                    had_file = bool(read_edges(stage_file_for(st.stage_id)))
+                except OSError:
+                    had_file = False
+            if had_file:  # Save/Build writes the route file without them
+                self._road_edges[st.label] = []
+            else:
+                self._road_edges.pop(st.label, None)  # back to the saved default (none)
+        return {**res, "drawn_cleared": had_file or had_pending, "edited": self.edited}
+
     def rename(self, key: str, name: str) -> None:
         """A stage's new name, e.g. "SS3 Maurines": its folder (or line) in the KML when saved, and its stage file id
         (<location>_<stage code>)."""
@@ -998,6 +1074,15 @@ class Session:
             self._side_auto.clear()
             self._zones.clear()
             self._road_edges.clear()
+            # General Road Widths chosen before a stage has a file stay until Fetch/Build writes it
+            kept_widths = {}
+            for label, w in self._road_widths.items():
+                try:
+                    if not stage_exists(self.stage(label).stage_id):
+                        kept_widths[label] = w
+                except KeyError:
+                    pass
+            self._road_widths = kept_widths
             self._file_colors = None
             self._analyses.clear()
 
@@ -1024,6 +1109,8 @@ class Session:
             "location": self.location,
             "crs": a.crs,
             "route_km": round(a.route_km, 3),
+            "general_road_width_m": self._road_width(st),
+            "measured_road_width_m": self.measured_road_width(key),
             "roads": a.roads,
             "road_runs": a.runs,
             "trace": [[round(lon, 7), round(lat, 7)] for lon, lat in a.trace.coords],
@@ -1151,6 +1238,9 @@ class Session:
             self._fill_side_roads(st, a)
         a = self._with_side_roads(st.label, a)
         path, created, text = load_stage(st.stage_id, self.location["id"])
+        with self._lock:
+            pending = st.label in self._road_widths
+            width = self._road_widths.get(st.label)
         return stage_text(
             a,
             text,
@@ -1161,6 +1251,7 @@ class Session:
             self._places.get(st.label),
             self.author,
             check=check,
+            **({"general_road_width_m": width} if pending else {}),
         )
 
     # --- road and roadside choices (GUI Terrain step): into the stage's Terrain draft, the stage file on Save (or with
@@ -1656,11 +1747,17 @@ class Session:
         with self._lock:
             look = None if dry_run else self._looks.pop(st.label, None)
             scenery = None if dry_run else self._scenery.pop(st.label, None)
+            width_pending = not dry_run and st.label in self._road_widths
+            width = self._road_widths.get(st.label)
         f = stage_file_for(st.stage_id)
         if look:  # chosen in the Terrain step before the stage had a file: into it as it is written
             stage_mod.edit_stage_file(f, lambda text: stage_mod.set_look(text, look))
         if scenery:
             stage_mod.edit_stage_file(f, lambda text: stage_mod.set_scenery(text, scenery))
+        if width_pending:  # General Road Width chosen before the stage had a file: into it as it is written
+            stage_mod.edit_stage_file(f, lambda text: stage_mod.set_general_road_width(text, width))
+            with self._lock:
+                self._road_widths.pop(st.label, None)
         return res
 
 

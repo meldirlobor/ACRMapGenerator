@@ -138,6 +138,9 @@
       <div id="stage-meta" class="muted"></div>
       <div id="errors"></div>
 
+      <div class="field place-field"><span data-i18n="route.roadWidth">General Road Width</span><span class="place-row"><input id="road-width-general" type="number" min="1" max="20" step="0.1" inputmode="decimal" placeholder="Auto (measured)" autocomplete="off" data-i18n-placeholder="route.roadWidth.placeholder"><span class="muted" data-i18n="route.roadWidth.unit">m</span><button type="button" id="road-width-reset" title="Reset all width changes to Auto: the General Road Width and every road edge drawn by hand with the W tool." data-i18n-title="route.roadWidth.reset.title" data-i18n="route.roadWidth.reset">Reset to Default</button></span></div>
+      <p class="muted small" data-i18n="route.roadWidth.help">Total width in metres, in 0.1 m steps, split evenly either side of the line. Leave blank to use the width measured from the terrain and imagery. Edges drawn by hand (W) still override it where drawn.</p>
+
       <h4 title="The stage's data, fetched around its line (Fetch): what the build makes the road from" data-i18n-title="route.data.title" data-i18n="route.data">Data</h4>
       <ol id="fetch-steps" class="list steps"></ol>
 

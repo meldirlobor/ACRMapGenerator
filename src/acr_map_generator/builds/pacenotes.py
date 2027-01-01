@@ -56,9 +56,11 @@ def pacenote_view(stage_id: str, variant: str | None = None) -> dict:
         return {**built, "error": f"no variant {variant!r}"}
     feat = read_feature(path)
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
-    n = len(cl)
     s = arc_length(cl)
-    hw = np.array(feat["properties"].get("half_width_m", np.full(n, 3.0)), dtype=float)
+    from ..process.centreline import stage_edges
+
+    hl, hr = stage_edges(st, feat)  # as measured, or the stage's General Road Width; hand-drawn edges win
+    hw = (hl + hr) / 2
     try:
         plan = place_timing(st, cl[:, :2], s)
     except PlacementError as e:

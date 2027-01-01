@@ -375,6 +375,7 @@ def _tree_heights_params(st: Stage) -> dict:
     cfg, p = st.config.scenery, _height_source(st)
     return {"max_distance_m": cfg.max_distance_m, "far_trees_m": cfg.far_m, "clearance_m": cfg.clearance_m,
             "conifer_pct": cfg.conifer_pct, "edges": read_edges(st.path),
+            "general_road_width_m": getattr(st.config.route, "general_road_width_m", None),
             "provider": p.info.id if p else None}  # fmt: skip
 
 
@@ -388,7 +389,8 @@ def _scenery_params(st: Stage) -> dict:
     # process/centreline.centreline_inputs). The far trees: how far the point cloud is read (SceneryConfig.far_m)
     cfg = st.config.scenery
     return {"max_distance_m": cfg.max_distance_m, "cover_band_m": cfg.cover_band_m, "far_trees_m": cfg.far_m,
-            "edges": read_edges(st.path), "res": sc._cell(st), **consts,
+            "edges": read_edges(st.path), "general_road_width_m": getattr(st.config.route, "general_road_width_m", None),
+            "res": sc._cell(st), **consts,
             "provider": _provider(st, "pointcloud"), "landcover": _provider(st, "landcover"),
             **_files_there(st, "pointcloud")}  # fmt: skip
 
@@ -452,6 +454,7 @@ def _stage_params(st: Stage) -> dict:
         "surface": c.route.surface,
         "surfaces": [x.model_dump() for x in c.route.surfaces],
         "look": c.route.look,  # the road's look ([install] road_look folded in): each segment's look and style
+        "general_road_width_m": getattr(c.route, "general_road_width_m", None),
         "timing": c.timing.model_dump(),
         "pacenotes": c.pacenotes.model_dump(),
         # only with some: a stage without variants keeps its fingerprint, so it is not built again for them

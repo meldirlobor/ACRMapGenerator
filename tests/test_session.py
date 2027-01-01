@@ -1181,6 +1181,76 @@ def test_a_place_changed_goes_into_the_stage_file_too(tmp_path):
     assert 'name = "Maurines"' in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")  # the others as they were
 
 
+def test_general_road_width_is_written_to_the_stage_file_and_read_back(tmp_path):
+    """1 · Route's General Road Width: one decimal in the stage file's [route]; blank (None) takes it out again."""
+    import shutil
+
+    from conftest import EXAMPLE
+
+    from acr_map_generator.core import stage as stage_mod
+
+    p = stage_mod.PROJECTS_DIR / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(p / "la_fauge.acrmg")
+    r = s.set_road_width("SS3", 2.74)
+    assert r == {"general_road_width_m": 2.7, "file": True}
+    assert s._road_width(s.stage("SS3")) == 2.7
+    text = (p / "ss3" / "ss3.toml").read_text(encoding="utf-8")
+    assert "general_road_width_m = 2.7" in text
+    assert stage_mod.load_stage("la_fauge_ss3").config.route.general_road_width_m == 2.7
+    assert "general_road_width_m" not in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")
+    s.set_road_width("SS3", None)
+    assert "general_road_width_m" not in (p / "ss3" / "ss3.toml").read_text(encoding="utf-8")
+    assert stage_mod.load_stage("la_fauge_ss3").config.route.general_road_width_m is None
+
+
+def test_reset_road_width_clears_general_width_and_drawn_edges(tmp_path, monkeypatch):
+    """Reset to Default: General Road Width back to Auto and every W edge cleared (saved edges on Save/Build)."""
+    from acr_map_generator.core import manifest
+    from acr_map_generator.core.road_edges import read_edges
+    from acr_map_generator.core.stage import load_stage
+
+    monkeypatch.setattr(route_import, "write_views", lambda a: [tmp_path / "route.png", tmp_path / "route.html"])
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    res = s.write("SS1 Test")
+    s.save()
+    key = s.stages[0].label
+    f = res.stage_path
+    line = {"side": "left", "coords": [[2.0, 46.0], [2.001, 46.0]], "vertices": [[2.0, 46.0], [2.001, 46.0]]}
+    s.set_road_width(key, 2.7)
+    s.set_road_edges(key, [line])
+    s.save()
+    assert read_edges(f) == [line] and "general_road_width_m = 2.7" in f.read_text(encoding="utf-8")
+
+    # the measured width shown in the blank field's placeholder: median of the last centre line
+    stage = load_stage(s.stage(key).stage_id)
+    d = stage.area.data_dir / "centreline"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "centreline.geojson").write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [{"type": "Feature", "properties": {"width_m": {"median": 7.84}}, "geometry": None}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest.save(stage.area, {"layers": {"centreline": {"file": "centreline/centreline.geojson"}}})
+    assert s.measured_road_width(key) == 7.8
+
+    r = s.reset_road_width(key)
+    assert r["general_road_width_m"] is None and r["drawn_cleared"] is True
+    assert "general_road_width_m" not in f.read_text(encoding="utf-8")  # the stage file is written at once
+    assert s.road_edges(key) == [] and key in s.edited  # the drawn edges go on Save/Build
+    s.save()
+    assert read_edges(f) == [] and s.edited == []
+
+    # nothing to clear: Reset is not an edit
+    r = s.reset_road_width(key)
+    assert r["drawn_cleared"] is False and s.edited == [] and s.road_edges(key) is None
+
+
 def test_a_stage_file_left_behind_is_put_right_on_any_save(tmp_path):
     """An app before 0.8.0 changed only the route file: the next Save puts the stage file's name right, with no place
     changed; a stage file already right is not written."""

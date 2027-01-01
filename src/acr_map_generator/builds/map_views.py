@@ -51,7 +51,10 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
     cl = np.array(feat["geometry"]["coordinates"], dtype=float)
     n = len(cl)
     s = arc_length(cl)
-    hw = np.array(props.get("half_width_m", np.full(n, 3.0)), dtype=float)
+    from ..process.centreline import stage_edges
+
+    hl, hr = stage_edges(st, feat)  # as measured, or the stage's General Road Width; hand-drawn edges win
+    hw = (hl + hr) / 2
     half = GRADE_BASE / 2
     grade = (np.interp(s + half, s, cl[:, 2]) - np.interp(s - half, s, cl[:, 2])) / (
         np.minimum(s + half, s[-1]) - np.maximum(s - half, 0)
@@ -217,6 +220,10 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
     steps = {r["step"]: r for r in out["status"]}
     ir_paths = [q for q in view_cache.ir_paths(st) if q.exists()]
     ir_time = max((q.stat().st_mtime for q in ir_paths), default=None)
+    stats = {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"}
+    gw = st.config.route.general_road_width_m
+    if gw is not None:  # the width the build uses, not the measured one
+        stats["width_m"] = {"median": round(gw, 1), "p5": round(gw, 1), "p95": round(gw, 1)}
     out.update(
         {
             "centreline_time": path.stat().st_mtime,
@@ -227,7 +234,8 @@ def built_view(stage_id: str, start_lonlat: tuple[float, float] | None = None) -
             "suggestion": suggestion,
             "suggested": suggested,
             "junctions": junctions,
-            "stats": {k: v for k, v in props.items() if not isinstance(v, list) or k == "elevation_m"},
+            "general_road_width_m": gw,
+            "stats": stats,
             "structures": props.get("structures", []),
             "line": {
                 "lon": np.round(lon, 7).tolist(),
@@ -902,7 +910,8 @@ def _imagery_fallback_view(st) -> dict | None:
 
 def road_edges_view(stage_id: str) -> dict:
     """The road's edges for the map: each side as [lat, lon] points along the line, with where each comes from (0 the
-    DTM, 1 the imagery, 2 drawn), and the stretches drawn by hand (core/road_edges.py). From the last Fetch."""
+    DTM, 1 the imagery, 2 drawn, 3 the stage's General Road Width), and the stretches drawn by hand
+    (core/road_edges.py). From the last Fetch, with the General Road Width applied."""
     from ..core.road_edges import read_edges
     from ..process.centreline import edges
 
@@ -916,6 +925,13 @@ def road_edges_view(stage_id: str) -> dict:
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     n = len(xy)
     left_m, right_m = edges(props, n)
+    gw = st.config.route.general_road_width_m
+    if gw is not None:
+        left_m = right_m = np.full(n, gw / 2)
+        left_source = right_source = [3] * n
+    else:
+        left_source = props.get("left_source", [0] * n)
+        right_source = props.get("right_source", [0] * n)
     nrm = left_normals(xy)
     inv = Transformer.from_crs(st.area.crs, "EPSG:4326", always_xy=True)
 
@@ -929,7 +945,8 @@ def road_edges_view(stage_id: str) -> dict:
         "built": True,
         "left": side(left_m, 1.0),
         "right": side(right_m, -1.0),
-        "left_source": props.get("left_source", [0] * n),
-        "right_source": props.get("right_source", [0] * n),
+        "left_source": left_source,
+        "right_source": right_source,
         "drawn": drawn,
+        "general_road_width_m": gw,
     }
