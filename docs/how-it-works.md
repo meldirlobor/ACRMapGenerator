@@ -38,8 +38,13 @@ the other side. The width is filtered along the road with a **25th percentile ov
 because a road is only as wide as its narrow spots. A median filter spread narrow sections and was worse than a
 fixed width. The centreline then moves to the middle of the measured road.
 
-**Edges from the imagery: on unless turned off.** The measured edges are a guide: the edges drawn by hand (Route,
-W) start from them, and a side not drawn keeps them. Imagery differs by region: on La Fauge SS1 (IGN, France) 40 %
+**General Road Width.** `[route] general_road_width_m` (Route, General Road Width) overrides the measured width
+for the whole stage: the total width in metres, one decimal place, split evenly either side of the line. The
+measured edges stay in the centre line; the exports and views apply the General Road Width in place of them.
+
+**Edges from the imagery: on unless turned off.** The measured edges (or the General Road Width, when set) are a
+guide: the edges drawn by hand (Route, W) start from them and win where drawn, even over the General Road Width; a
+side not drawn keeps the guide. Imagery differs by region: on La Fauge SS1 (IGN, France) 40 %
 of the image's edges looked like shadows, against 7-10 % on Perafort. A stage whose imagery does not help takes the
 terrain's edges only with `[route] edges_from_imagery = false`.
 

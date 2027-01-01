@@ -161,6 +161,7 @@ function renderPanel(p) {
   revertLabel();
   $("stage-title").textContent = shown(state.stage);
   $("stage-place").value = placeOf(state.stage);
+  $("road-width-general").value = p.general_road_width_m == null ? "" : Number(p.general_road_width_m).toFixed(1);
   const timedKm = (() => {
     const s = p.marks.find((m) => m.timing === "start"), f = p.marks.find((m) => m.timing === "finish");
     return s && f ? km(f.km - s.km) : null;

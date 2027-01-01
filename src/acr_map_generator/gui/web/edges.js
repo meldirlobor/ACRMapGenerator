@@ -10,7 +10,7 @@
 const EDGE_SMOOTH = 5; // measured points (2 m apart) averaged into the guide, against the noise of the measure
 const EDGE_TOL = 0.4; // m: how far the guide's points may let the measured edge stray
 const EDGE_GAP = 30; // m: longest gap between two points of the guide
-const EDGE_COLOURS = { 0: "#ff9f1c", 1: "#2d9cff", 2: "#3ddc84" }; // the DTM, the imagery, drawn
+const EDGE_COLOURS = { 0: "#ff9f1c", 1: "#2d9cff", 2: "#3ddc84", 3: "#b388ff" }; // the DTM, the imagery, drawn, General Road Width
 const EDGE_SIDES = ["left", "right"];
 
 const edgeLayer = L.layerGroup().addTo(map);
@@ -149,7 +149,7 @@ const edgeEdit = {
         let a = 0;
         for (let i = 1; i <= pts.length; i++) {
           if (i < pts.length && src[i] === src[a]) continue;
-          line(pts.slice(a, Math.min(i + 1, pts.length)), EDGE_COLOURS[src[a] === 2 ? 0 : src[a]]);
+          line(pts.slice(a, Math.min(i + 1, pts.length)), EDGE_COLOURS[src[a]] || EDGE_COLOURS[0]);
           a = i;
         }
         poly = line(curveThrough(verts), "#ffffff", "4 6"); // the guide: where the points' curve would go

@@ -1181,6 +1181,29 @@ def test_a_place_changed_goes_into_the_stage_file_too(tmp_path):
     assert 'name = "Maurines"' in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")  # the others as they were
 
 
+def test_general_road_width_is_written_to_the_stage_file_and_read_back(tmp_path):
+    """1 · Route's General Road Width: one decimal in the stage file's [route]; blank (None) takes it out again."""
+    import shutil
+
+    from conftest import EXAMPLE
+
+    from acr_map_generator.core import stage as stage_mod
+
+    p = stage_mod.PROJECTS_DIR / "la_fauge"
+    shutil.copytree(EXAMPLE, p)
+    s = Session(p / "la_fauge.acrmg")
+    r = s.set_road_width("SS3", 2.74)
+    assert r == {"general_road_width_m": 2.7, "file": True}
+    assert s._road_width(s.stage("SS3")) == 2.7
+    text = (p / "ss3" / "ss3.toml").read_text(encoding="utf-8")
+    assert "general_road_width_m = 2.7" in text
+    assert stage_mod.load_stage("la_fauge_ss3").config.route.general_road_width_m == 2.7
+    assert "general_road_width_m" not in (p / "ss1" / "ss1.toml").read_text(encoding="utf-8")
+    s.set_road_width("SS3", None)
+    assert "general_road_width_m" not in (p / "ss3" / "ss3.toml").read_text(encoding="utf-8")
+    assert stage_mod.load_stage("la_fauge_ss3").config.route.general_road_width_m is None
+
+
 def test_a_stage_file_left_behind_is_put_right_on_any_save(tmp_path):
     """An app before 0.8.0 changed only the route file: the next Save puts the stage file's name right, with no place
     changed; a stage file already right is not written."""

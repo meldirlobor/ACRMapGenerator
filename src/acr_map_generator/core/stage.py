@@ -190,6 +190,24 @@ class Source(_Strict):
     author_url: str = ""  # optional: a website, a GitHub page, ...
 
 
+GENERAL_ROAD_WIDTH_MIN, GENERAL_ROAD_WIDTH_MAX = 1.0, 20.0
+
+
+def general_road_width_value(value) -> float | None:
+    """General Road Width in metres, one decimal place (None: Auto, the measured width)."""
+    if value is None:
+        return None
+    v = float(value)
+    if not v == v or v in (float("inf"), float("-inf")):
+        raise ValueError("general_road_width_m: a finite width in metres")
+    v = round(v, 1)
+    if not GENERAL_ROAD_WIDTH_MIN <= v <= GENERAL_ROAD_WIDTH_MAX:
+        raise ValueError(
+            f"general_road_width_m: {v:g} m is outside {GENERAL_ROAD_WIDTH_MIN:g}-{GENERAL_ROAD_WIDTH_MAX:g} m"
+        )
+    return v
+
+
 class RouteConfig(_Strict):
     roads: list[str] = []  # road refs the route follows (OSM `ref`), preferred by the router
     length_km: float | None = Field(default=None, gt=0)  # published timed length (start to finish), checked
@@ -198,6 +216,14 @@ class RouteConfig(_Strict):
     surfaces: list[SurfaceChange] = []  # surface changes along the route, "from here on"
     # road edges from the aerial imagery where it shows (off: the terrain's only, where the imagery does not help)
     edges_from_imagery: bool = True
+    # total width in metres, split evenly around the line; None: the width measured from the terrain and imagery.
+    # Edges drawn by hand (Route, W) still win where drawn.
+    general_road_width_m: float | None = None
+
+    @field_validator("general_road_width_m")
+    @classmethod
+    def _general_width(cls, v):
+        return general_road_width_value(v)
 
     @model_validator(mode="after")
     def _look_fits(self) -> RouteConfig:
@@ -1830,6 +1856,38 @@ def with_terrain(text: str, draft: str) -> str:
     new = _tables(draft, TERRAIN_TABLES)
     gone = {k: "" for k in _tables(text, TERRAIN_TABLES) if k not in new}
     return replace_blocks(text, new | gone) if new or gone else text
+
+
+def read_general_road_width(text: str) -> float | None:
+    """The stage file's General Road Width, None when Auto (not set)."""
+    try:
+        v = (tomllib.loads(text).get("route") or {}).get("general_road_width_m")
+    except tomllib.TOMLDecodeError:
+        return None
+    return general_road_width_value(v) if v is not None else None
+
+
+def set_general_road_width(text: str, value: float | None) -> str:
+    """Stage-file text with [route] general_road_width_m set (None: taken out, Auto)."""
+    from ..process.route_import import _blocks
+
+    v = general_road_width_value(value)
+    line = "" if v is None else f"general_road_width_m = {v:.1f}  # total road width, m; unset: measured\n"
+    out, found = [], False
+    for name, lines in _blocks(text):
+        if name == "route":
+            found = True
+            lines = [ln for ln in lines if not re.match(r"^\s*general_road_width_m\s*=", ln)]
+            if v is not None:
+                at = max((i for i, ln in enumerate(lines) if ln.strip()), default=-1) + 1
+                if at and not lines[at - 1].endswith("\n"):
+                    lines[at - 1] += "\n"
+                lines[at:at] = [line]
+        out.append("".join(lines))
+    text = "".join(out)
+    if v is not None and not found:
+        text = text.rstrip("\n") + f"\n\n[route]\n{line}"
+    return text
 
 
 def accept_coarse(text: str) -> str:

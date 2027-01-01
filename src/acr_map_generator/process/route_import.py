@@ -41,6 +41,7 @@ from ..core.stage import (
     build_dir,
     parse_stage,
     project_of,
+    read_general_road_width,
     read_location,
     read_location_author,
     set_location_author,
@@ -296,11 +297,15 @@ def route_block(
     surfaces: list[dict],
     comment: list[str],
     look: str | None = None,  # the line start's look (core/surfaces.py ROAD_LOOKS)
+    general_road_width_m: float | None = None,  # total road width in m; None: measured (Auto)
 ) -> str:
     out = [f"# {c}\n" for c in comment]
     out += ["[route]\n", f"roads = [{', '.join(_toml_str(r) for r in roads)}]\n", length_line.rstrip("\n") + "\n"]
     out += [f"surface = {_toml_str(surface)}" + (f"    # {surface_note}" if surface_note else "") + "\n"]
-    out += ([f"look = {_toml_str(look)}\n"] if look else []) + ["\n"]
+    out += [f"look = {_toml_str(look)}\n"] if look else []
+    if general_road_width_m is not None:
+        out += [f"general_road_width_m = {general_road_width_m:.1f}  # total road width, m; unset: measured\n"]
+    out += ["\n"]
     for c in surfaces:
         out += ["[[route.surfaces]]\n", f"surface = {_toml_str(c['surface'])}\n"]
         out += [f"look = {_toml_str(c['look'])}\n"] if c.get("look") else []
@@ -1040,6 +1045,9 @@ def named_in_folder(folder: str, label: str, place: str | None) -> tuple[str, st
     return f"{folder.upper()} {where}".strip(), where or None
 
 
+_KEEP_GENERAL_ROAD_WIDTH = object()
+
+
 def stage_text(
     a: RouteAnalysis,
     text: str,
@@ -1051,10 +1059,13 @@ def stage_text(
     author: dict | None = None,  # the route file's author: {name, email, url}
     check: bool = True,
     crs: str | None = None,  # the working CRS asked for (--crs): an existing stage takes it too
+    general_road_width_m: float | None | object = _KEEP_GENERAL_ROAD_WIDTH,  # None: Auto; kept from `text` otherwise
 ) -> str:
     """The stage file with [route], [timing] and [source] replaced (and, for a new file, names filled in). check: the
     whole file checked too (the stage file before and after), as it is written; without, only the tables written (to
     compare it with the file, Session.route_changed)."""
+    if general_road_width_m is _KEEP_GENERAL_ROAD_WIDTH:
+        general_road_width_m = read_general_road_width(text)
     comment = [
         f"From `import-route` ({a.desc}): the line is {a.route_km:.2f} km, from the line start to the line end;",
         "it is in the stage's route file and the build uses it as the road's centre line.",
@@ -1069,6 +1080,7 @@ def stage_text(
             sp.changes,
             comment,
             sp.start_look,
+            general_road_width_m,
         ),
         "source": source_block(  # the author here too: a stage file shared alone keeps its credit (CC BY-SA)
             a.trace_file.name, title or a.trace.name, "The line is the road: the build follows it as drawn.", author

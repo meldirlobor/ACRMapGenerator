@@ -323,17 +323,28 @@ def edges(props: dict, n: int, default: float = 3.0) -> tuple[np.ndarray, np.nda
     return left, right
 
 
+def general_road_width(stage: Stage) -> float | None:
+    """The stage's General Road Width in metres, None when Auto (the measured width)."""
+    route = getattr(getattr(getattr(stage, "config", None), "route", None), "general_road_width_m", None)
+    return float(route) if route is not None else None
+
+
 def stage_edges(stage: Stage, feat: dict) -> tuple[np.ndarray, np.ndarray]:
-    """The road's edges the exports use: as measured (edges), with the sides drawn by hand in the stage's route file
-    in their place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature. A
-    centreline without them gives half the stage's [export.package] road_width to both sides (6 m without one), the
-    same for every caller (the build, the package, Terrain's Generate)."""
+    """The road's edges the exports use: as measured (edges), replaced both sides by half the stage's General Road
+    Width when it is set (even around the line), with the sides drawn by hand in the stage's route file in their
+    place where they cross the line's cross-sections (core/road_edges.py). feat: the centreline feature. A centreline
+    without them gives half the stage's [export.package] road_width to both sides (6 m without one), the same for
+    every caller (the build, the package, Terrain's Generate)."""
     from ..core.road_edges import drawn_offsets, read_edges
 
     pkg = stage.config.export.package
     default = (pkg.road_width if pkg else 6.0) / 2
     xy = np.array(feat["geometry"]["coordinates"], dtype=float)[:, :2]
     left, right = (a.copy() for a in edges(feat["properties"], len(xy), default))
+    width = general_road_width(stage)
+    if width is not None:
+        left = np.full(len(xy), width / 2)
+        right = np.full(len(xy), width / 2)
     drawn = read_edges(stage.path)
     if drawn:
         fwd = Transformer.from_crs("EPSG:4326", stage.area.crs, always_xy=True)
