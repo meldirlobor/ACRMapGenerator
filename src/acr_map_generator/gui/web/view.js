@@ -451,6 +451,7 @@ document.addEventListener("keydown", (e) => {
       measure.undo();
     } else if (!e.repeat && k === "escape") {
       if (!terrain.picker.hidden) return terrain.closePicker();
+      if (terrain.removeMode) return terrain.toggleRemove(false);
       terrain.cancelAdd();
       if (state.lineEdit) terrain.lineEdit(false);
       if (isOn(() => edgeEdit.on)) edgeEdit.toggle(false);

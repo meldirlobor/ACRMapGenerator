@@ -628,6 +628,17 @@ enabled = true
 # fields_smaller_by_road = true # its clumps smaller the nearer the road; false: as tall there as in the field
 ```
 
+**Removed objects** (Terrain, Trees and buildings: Remove objects) are listed in `[scenery]` as removed entries:
+their kind (`tree`, `building`, `grass`, `shrub` or `stone`) and WGS84 position. At Build the matching found or
+generated object is left out (within 0.15 m); the raw LiDAR data stays, so Restore removed puts them back.
+
+```toml
+[[scenery.removed]]
+kind = "tree"              # tree, building, grass, shrub, stone
+lon = 2.1234567
+lat = 42.1234567
+```
+
 **How far the trees go, and how many.** Two settings say where trees go; caps in the code say how many at most.
 
 | From the road's edge | Trees | Trunk the car hits | Kept clear of the road | Buildings |

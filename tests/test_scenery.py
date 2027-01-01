@@ -1103,3 +1103,69 @@ def test_every_point_cloud_file_counts_even_one_with_no_points_near_the_road(mon
         job._line(text)
         seen.append(job.progress)
     assert seen[-2:] == [[1, 2], None]
+
+
+def _removed_stage(*removed):
+    from acr_map_generator.core.stage import SceneryRemoval
+
+    st = _stage(max_distance_m=30, removed=[SceneryRemoval(**r) for r in removed])
+    st.area = SimpleNamespace(crs="EPSG:4326")
+    return st
+
+
+def test_removed_trees_and_buildings_are_left_out():
+    cl, hw = _road()
+    edge = ex.EdgeDistance(cl, hw)
+    trees = [
+        {"x": x, "y": 10.0, "ground": 0.0, "height": 9.0, "crown_r": 3.0, "kind": "conifer"} for x in (100, 120, 140)
+    ]
+    blds = [{"x": 130.0, "y": 9.0, "length": 10.0, "width": 6.0, "angle": 0.0, "height": 6.0, "ground": 0.0}]
+    st = _removed_stage({"kind": "tree", "lon": 120.0, "lat": 10.0}, {"kind": "building", "lon": 130.0, "lat": 9.0})
+    out = ex.place(st, trees, blds, edge, (0, 400))
+    assert [t["x"] for t in out["trees"]] == [100, 140] and out["buildings"] == []
+    assert out["left_out"]["removed"] == 2
+    assert 120.0 in [t["x"] for t in ex.place(_stage(max_distance_m=30), trees, [], edge, (0, 400))["trees"]]
+
+
+def test_removed_ground_cover_is_left_out(monkeypatch):
+    cl, hw = _road()
+    cover = {
+        "grass": [[100.0, 15.0, 0.0, 0.2]],
+        "shrub": [[120.0, 8.0, 0.0, 2.0]],
+        "stone": [[150.0, -7.0, 0.0, 0.3]],
+    }
+    monkeypatch.setattr(ex, "load", lambda st: ([], []))
+    monkeypatch.setattr(ex, "load_cover", lambda st: cover)
+    monkeypatch.setattr(ex, "town_lookup", lambda st: None)
+    monkeypatch.setattr(ex, "_road_areas", lambda st: None)
+    monkeypatch.setattr(ex, "by_reference", lambda: False)
+    base = ex.build_objects(_stage(max_distance_m=30), _Flat(), cl, hw, (0.0, 0.0), 0.0, 400.0)[2]
+    assert len(base["cover"]["grass"]) == 1 and len(base["cover"]["stone"]) == 1  # both would be placed
+    st = _removed_stage({"kind": "grass", "lon": 100.0, "lat": 15.0}, {"kind": "stone", "lon": 150.0, "lat": -7.0})
+    _obj, _meshes, placed = ex.build_objects(st, _Flat(), cl, hw, (0.0, 0.0), 0.0, 400.0)
+    assert not placed["cover"]["grass"] and not placed["cover"]["stone"] and len(placed["cover"]["shrub"]) == 1
+    assert placed["left_out"]["removed"] == 2
+
+
+def test_a_build_s_placement_plan_finds_objects_to_remove(tmp_path):
+    from acr_map_generator.core.stage import SceneryConfig, SceneryRemoval
+
+    st = SimpleNamespace(
+        area=SimpleNamespace(crs="EPSG:4326", data_dir=tmp_path),
+        config=SimpleNamespace(
+            scenery=SceneryConfig(enabled=True, removed=[SceneryRemoval(kind="grass", lon=40.0, lat=10.0)]),
+            export=SimpleNamespace(stage_ir=SimpleNamespace(id="test")),
+        ),
+    )
+    placed = {
+        "trees": [{"x": 10.0, "y": 10.0}, {"x": 20.0, "y": 10.0, "planted": True}],
+        "buildings": [{"x": 30.0, "y": 10.0, "length": 6.0, "width": 4.0, "angle": 0.0}],
+        "cover": {"grass": [{"x": 40.0, "y": 10.0}, {"x": 41.0, "y": 10.0}], "shrub": [], "stone": []},
+    }
+    ex.write_plan(st, placed, "test")
+    assert ex.plan_candidates(st, 10.0, 10.0, 2.0)[0]["kind"] == "tree"
+    assert not any(c["kind"] == "tree" for c in ex.plan_candidates(st, 20.0, 10.0, 2.0))  # planted: not auto
+    assert [c["kind"] for c in ex.plan_candidates(st, 31.0, 10.0, 1.0)] == ["building"]  # inside its footprint
+    cands = ex.plan_candidates(st, 40.5, 10.0, 2.0)
+    assert [c["kind"] for c in cands] == ["grass"] and cands[0]["lon"] == 41.0  # the removed one is not offered
+    assert ex.plan_candidates(st, 80.0, 10.0, 2.0) == []

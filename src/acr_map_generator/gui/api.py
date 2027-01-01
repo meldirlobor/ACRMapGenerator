@@ -678,6 +678,31 @@ class Api(AppApi):
         return self._session.scenery_view(key)
 
     @_safe
+    def scenery_candidates(self, key: str, lonlat: list, radius_m: float = 3.0) -> dict:
+        """The placed scenery objects of the last build at or near a point, to pick one to remove (Terrain, Remove
+        objects): {candidates: [{kind, lon, lat, distance_m}]}; kinds tree, building, grass, shrub, stone."""
+        from ..core import stage as stage_mod
+        from ..export.scenery import plan_candidates
+
+        st = self._session.stage(key)
+        if not stage_mod.stage_exists(st.stage_id):
+            return {"candidates": []}
+        stage = stage_mod.load_stage_terrain(st.stage_id)
+        lon, lat = lonlat
+        return {"candidates": plan_candidates(stage, float(lon), float(lat), float(radius_m))}
+
+    @_safe
+    def remove_scenery(self, key: str, kind: str, lon: float, lat: float) -> dict:
+        """Remove one auto-placed scenery object by its kind and position (Terrain's Remove objects); the scenery()
+        row after, with the removal in its Terrain draft."""
+        return self._session.remove_scenery(key, kind, lon, lat)
+
+    @_safe
+    def restore_scenery(self, key: str) -> dict:
+        """Put back every scenery object removed by hand for the stage; the scenery() row after."""
+        return self._session.restore_scenery(key)
+
+    @_safe
     def rename(self, key: str, name: str) -> dict:
         """A stage's new name (saved into the KML), e.g. "SS3 Maurines"."""
         self._session.rename(key, name)
