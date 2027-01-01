@@ -331,7 +331,9 @@ window.addEventListener("pywebviewready", async () => {
     if (e.key === "Enter") e.target.blur();
   };
   // Reset to Default: General Road Width back to Auto and every edge drawn by hand with W cleared (saved ones on
-  // the next Save/Build), so the stage returns to the measured width.
+  // the next Save/Build), so the stage returns to the measured width. mousedown kept on the field: a value typed
+  // but not left yet is not sent before the reset.
+  $("road-width-reset").onmousedown = (e) => e.preventDefault();
   $("road-width-reset").onclick = async () => {
     const o = state.stage;
     if (!o) return;
