@@ -70,11 +70,10 @@ LIP_EDGE = 0.05
 # (om .. VERGE); the outer row at VERGE is the terrain
 VERGE_INNER = (1 / 3, 2 / 3, 1.0)
 VERGE_OUTER = (1 / 3, 2 / 3)
-# with an edge strip (a gravel strip at the road's edge, `strip` m wide): the inner rows at strip / 2, strip, half way
-# to om and om, so a row runs along the strip's outer side; where the strip is not 0.1 m narrower than om, a quarter
-# of om apart (VERGE_INNER_STRIP) and the strip's side falls between two rows
-VERGE_INNER_STRIP = (0.25, 0.5, 0.75, 1.0)
-STRIP_ROOM = 0.1
+# with an edge strip (a gravel strip at the road's edge, `strip` m wide): rows at strip / 2, strip, half way to om,
+# om and the outer rows, sorted across the verge, so a row always runs along the strip's outer side (strip up to 1 m,
+# which can be wider than om); coincident rows get this tiny gap
+STRIP_EPS = 1e-4
 ROAD_Z_SIGMA = 2.0  # m smoothing of road-band heights along the road
 # The road deck's height at a point blends the planes of the centreline samples up to DECK_BLEND m further from it than
 # the nearest one (weights falling off over DECK_SIGMA m). On a straight or a gentle bend that is the nearest sample's
@@ -197,15 +196,20 @@ class HeldGround:
 
 def verge_offsets(om, strip=None) -> np.ndarray:
     """(n, k) offsets beyond the road edge of a profiled verge's rows, outermost (VERGE) first, edge excluded. strip:
-    the edge strip's width per row (None: no strip), a row along its outer side where there is room."""
-    om = np.asarray(om, dtype=np.float64)[:, None]
+    the edge strip's width per row (None: no strip). With a strip, rows run at its half and outer side, between it
+    and om, at om and out to VERGE, sorted across the verge: the strip can be wider than om, and the row at its outer
+    side stays there."""
+    om = np.asarray(om, dtype=np.float64).reshape(-1, 1)
     outer = om + (VERGE - om) * np.array(VERGE_OUTER)
     if strip is None:
         inner = om * np.array(VERGE_INNER)
-    else:
-        w = np.asarray(strip, dtype=np.float64)[:, None]
-        inner = np.where(w < om - STRIP_ROOM, np.hstack([w / 2, w, (w + om) / 2, om]), om * np.array(VERGE_INNER_STRIP))
-    return np.hstack([np.full_like(om, VERGE), outer[:, ::-1], inner[:, ::-1]])
+        return np.hstack([np.full_like(om, VERGE), outer[:, ::-1], inner[:, ::-1]])
+    w = np.asarray(strip, dtype=np.float64).reshape(-1, 1)
+    rows = np.hstack([w / 2, w, (w + om) / 2, om, outer, np.full_like(om, VERGE)])
+    rows.sort(axis=1)
+    for j in range(1, rows.shape[1]):
+        rows[:, j] = np.maximum(rows[:, j], rows[:, j - 1] + STRIP_EPS)
+    return rows[:, ::-1]
 
 
 @dataclass

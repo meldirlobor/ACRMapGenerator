@@ -130,7 +130,7 @@ ROCK_SINK = 0.25  # of a boulder's height in the ground
 ROCK_STEP = 0.7  # the next boulder this much of the last one's length along (they overlap)
 ROCK_COLLIDER = 0.85  # the collider's size, of the boulder's bounding box
 STRIP_VARIATION = 0.2  # the edge strip's width +-20 %, wandering (NOISE_KNOTS)
-STRIP_MAX = 0.48  # m: the strip at most this wide (narrower than the verge's middle row less terrain_mesh.STRIP_ROOM)
+STRIP_MAX = 1.0  # m: the strip at most this wide (the verge is 1.5 m)
 SIDES = {"left": 1.0, "right": -1.0}
 
 

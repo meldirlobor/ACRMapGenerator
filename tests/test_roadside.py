@@ -884,6 +884,27 @@ def test_mesh_edge_strip(dtm):
     assert len(_centroids(lined, "ditch_concrete")) > 200
 
 
+def test_mesh_edge_strip_one_metre_wider_than_the_middle(dtm):
+    from acr_map_generator.export.terrain_mesh import verge_offsets
+
+    # the rows always include the strip's outer side, even past om (0.6 m) as far as 1.0 m
+    for om in (0.5, 0.6, 1.0):
+        rows = verge_offsets(np.array([om, om]), np.array([1.0, 0.6]))[:, ::-1]  # ascending
+        assert (np.diff(rows, axis=1) > 0).all()  # strictly ordered (coincident rows get a tiny gap)
+        assert np.isclose(rows[0], 1.0, atol=2e-3).any()
+    n = N_MESH
+    one, om = np.ones(n), np.full(n, VERGE_MID)
+    prof = (VergeProfile(np.full(n, -0.03), om, one), VergeProfile(np.full(n, -0.03), om, one))
+    tiles = _tiles(dtm, verge_mid=prof, edge_strip=(one, one))
+    strip = _centroids(tiles, "verge_edge")
+    out = np.abs(strip[:, 1]) - HW
+    assert len(strip) > 400 and (out > 0).all() and (out < 1.0).all() and out.max() > 0.8
+    p = np.vstack([t.positions for t in tiles])
+    mid = (p[:, 0] > 20) & (p[:, 0] < 180)
+    row = p[mid & np.isclose(np.abs(p[:, 1]), HW + 1.0, atol=2e-3)]
+    assert len(row) > 100  # a mesh row along the strip's outer side
+
+
 def test_mesh_painted_lines(dtm):
     n = N_MESH
     x = np.arange(0.0, 200.0, 2.0)
