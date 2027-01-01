@@ -469,6 +469,29 @@ def test_side_roads_filled_from_osm_then_saved_into_a_sideroads_folder(tmp_path)
     assert t.side_roads == []
 
 
+def test_a_side_road_branch_off_another_is_kept_on_save(tmp_path):
+    """A hand-drawn side road that starts on another side road (not the main route) is not lost when the project is
+    saved and read again."""
+    from acr_map_generator.core.trace import pick_trace, read_trace
+
+    kml, roads = _files(tmp_path)
+    s = Session(kml, roads_file=roads)
+    key = s.stages[0].label
+
+    def pt(x, y):
+        return [float(v) for v in _ll(x, y).split(",")]
+
+    trunk = {"name": "Trunk", "surface": "", "coords": [pt(500, 0), pt(500, 60)]}
+    branch = {"name": "Branch", "surface": "", "coords": [pt(500, 60), pt(560, 60)]}  # 60 m off the main route
+    s.set_side_roads(key, [trunk, branch])
+    s.write(key)
+    s.save()
+    key = s.stages[0].label
+    t = pick_trace(read_trace(s.trace_file), pick=key)
+    assert [r.name for r in t.side_roads] == ["Trunk", "Branch"]
+    assert [r["name"] for r in s.preview(key)["side_roads"]["roads"]] == ["Trunk", "Branch"]
+
+
 def test_side_road_zones_and_lengths(tmp_path):
     from acr_map_generator.core.trace import pick_trace, read_trace
 

@@ -251,6 +251,7 @@ SIDE_KML = """<?xml version="1.0"?>
   </Folder>
   <Folder><name>Side Roads</name>
     <Placemark><name>Chemin</name><LineString><coordinates>6.0005,45.01 6.00,45.01</coordinates></LineString></Placemark>
+    <Placemark><name>Branch</name><LineString><coordinates>6.0005,45.01 6.0005,45.015</coordinates></LineString></Placemark>
     <Placemark><name>far away</name><LineString><coordinates>6.10,45.10 6.11,45.10</coordinates></LineString></Placemark>
     <Placemark><name>a note</name><Point><coordinates>6.0005,45.01</coordinates></Point></Placemark>
   </Folder>
@@ -271,6 +272,7 @@ def test_side_roads_folder_and_route_folder(tmp_path):
     t = pick_trace(tf, "SS1")
     assert t.place == "Col"
     assert [m.name for m in t.marks] == ["start"]  # placemarks in the route sub-folder count, the side roads' not
-    assert [sr.name for sr in t.side_roads] == ["Chemin"]  # the far one belongs to no stage line
+    # Branch starts on Chemin, not on the stage line: a side road of the stage through it. The far one belongs to none.
+    assert [sr.name for sr in t.side_roads] == ["Chemin", "Branch"]
     assert pick_trace(tf, "SS2").side_roads == []  # an empty folder: no side roads (not "find them in OSM")
     assert pick_trace(tf, "SS3").side_roads is None  # no folder: the build finds them in OSM

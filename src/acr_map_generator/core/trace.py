@@ -385,23 +385,48 @@ def _route_owner(folder: str) -> str:
 
 
 def side_roads_of(tf: TraceFile, line: TraceLine, stages: list[TraceLine]) -> list[TraceLine] | None:
-    """The side roads of a stage: the lines of the sideRoads folder in its folder that start or end within
-    SIDE_JOIN_M of its line (of the nearest stage line, when a folder holds several). None: no such folder."""
+    """The side roads of a stage: the lines of the sideRoads folder in its folder that are joined to its line, directly
+    or through another of its side roads (a branch at a fork), within SIDE_JOIN_M (of the nearest stage line, when a
+    folder holds several). A project's own route file already belongs to one stage: all its sideRoads are the stage's.
+    None: no such folder."""
     if not any(_side_owner(f) == line.folder for f in tf.folders):
         return None
-    mine = []
-    for sr in tf.side_roads:
-        if sr.folder != line.folder:
-            continue
-        near = [
+    roads = [sr for sr in tf.side_roads if sr.folder == line.folder]
+    if tf.format == "acrmg":  # one route file per stage: every side road in it belongs to that stage
+        return roads
+    stages = [st for st in stages if st.folder == line.folder]
+    mine = next((i for i, st in enumerate(stages) if st is line), None)
+    if mine is None:
+        return []
+    owner: dict[int, int] = {}  # side road index -> stage index in stages
+    remaining = set(range(len(roads)))
+    for k in sorted(remaining):  # joined straight to a stage line
+        sr = roads[k]
+        d, i = min(
             (min(_to_line(sr.coords[0], st.coords), _to_line(sr.coords[-1], st.coords)), i)
             for i, st in enumerate(stages)
-            if st.folder == line.folder
-        ]
-        d, i = min(near)
-        if d <= SIDE_JOIN_M and stages[i] is line:
-            mine.append(sr)
-    return mine
+        )
+        if d <= SIDE_JOIN_M:
+            owner[k] = i
+            remaining.discard(k)
+    while remaining:  # a branch starts on (or ends at) a side road already joined, to any depth
+        added = []
+        for k in sorted(remaining):
+            sr = roads[k]
+            best = None
+            for j, i in owner.items():
+                parent = roads[j]
+                d = min(_to_line(sr.coords[0], parent.coords), _to_line(sr.coords[-1], parent.coords))
+                if d <= SIDE_JOIN_M and (best is None or d < best[0]):
+                    best = (d, i)
+            if best is not None:
+                added.append((k, best[1]))
+        if not added:
+            break
+        for k, i in added:
+            owner[k] = i
+            remaining.discard(k)
+    return [roads[k] for k in range(len(roads)) if owner.get(k) == mine]
 
 
 def _to_line(p: LonLat, coords: list[LonLat]) -> float:
